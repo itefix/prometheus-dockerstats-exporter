@@ -2,11 +2,12 @@
 
 # Prometheus Docker Stats Exporter
 
-A lightweight Prometheus exporter for Docker container statistics. The supported way to run the exporter is as a Docker container; it connects to the host Docker daemon through its Docker socket and exposes metrics over HTTP.
+A lightweight Prometheus exporter for Docker container statistics, written in Go. The supported way to run the exporter is as a Docker container; it connects to the host Docker daemon through its Docker socket and exposes metrics over HTTP.
 
 ## Features
 
-- Collects CPU, memory, network I/O, block I/O, and PID statistics using `docker stats`
+- Collects CPU, memory, network I/O, block I/O, and PID statistics from the Docker Engine API, calculated the same way as `docker stats`
+- Ships as a single static binary in an otherwise empty image
 - Exposes metrics in Prometheus format
 - Supports configurable collection interval, port, log level, bind address, and instance name
 - Includes an example Prometheus configuration and a multi-host Grafana dashboard
@@ -76,9 +77,10 @@ Available options:
 | `--bind-address ADDR` | `0.0.0.0` | Address to bind the HTTP server to inside the container |
 | `--instance-name NAME` | Container hostname | Instance name used in metric labels |
 | `--config FILE` | `/opt/docker-stats-exporter/docker-stats-exporter.conf` | Configuration file path |
+| `--test-server` | — | Serve test metrics without connecting to Docker |
 | `--help` | — | Show usage |
 
-The image includes a default configuration file. To use a customized one, mount it into the container and pass its path with `--config`:
+The image includes a default configuration file. It holds one `KEY=VALUE` setting per line (`PORT`, `INTERVAL`, `LOG_LEVEL`, `BIND_ADDRESS`, `INSTANCE_NAME`); it is not run by a shell. Command line options override configuration files, and `INSTANCE_NAME` can also be set as an environment variable. To use a customized file, mount it into the container and pass its path with `--config`:
 
 ```bash
 docker run -d \
@@ -90,6 +92,8 @@ docker run -d \
   prometheus-dockerstats-exporter:local \
   --config /etc/docker-stats-exporter.conf
 ```
+
+To reach the daemon somewhere other than `/var/run/docker.sock`, set `DOCKER_HOST` to `unix:///path/to/docker.sock` or `tcp://host:port` (for example a socket proxy). TLS connections to the daemon are not supported.
 
 ## Metrics
 
@@ -106,6 +110,8 @@ docker run -d \
 | `docker_container_pids` | Number of PIDs in the container |
 | `docker_stats_exporter_up` | Exporter status (`1`=up, `0`=down) |
 | `docker_stats_exporter_last_scrape_timestamp_seconds` | Timestamp of the latest successful scrape |
+| `docker_stats_exporter_scrape_duration_seconds` | Duration of the latest successful scrape |
+| `docker_stats_exporter_last_error_timestamp_seconds` | Timestamp of the latest failure, present while `docker_stats_exporter_up` is `0` |
 
 Container metrics include `instance`, `container_id`, and `container_name` labels. Exporter metrics include the `instance` label.
 
@@ -139,7 +145,14 @@ Import [grafana-dashboard.json](grafana-dashboard.json) into Grafana and select 
 
 ## Development
 
-Build the image locally with `docker build -t prometheus-dockerstats-exporter:local .` and run it using the instructions above. The exporter is intended to run inside the image rather than directly on the host.
+The exporter uses only the Go standard library. With Go 1.22 or later:
+
+```bash
+go test ./...
+go run . --log-level DEBUG
+```
+
+Build the image locally with `docker build -t prometheus-dockerstats-exporter:local .` (this also runs the tests) and run it using the instructions above. The supported way to run the exporter is inside the image.
 
 ## Versioning and releases
 

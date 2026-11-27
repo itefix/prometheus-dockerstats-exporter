@@ -1,12 +1,21 @@
-FROM alpine:3.22
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS build
 
-RUN apk add --no-cache bash bc docker-cli socat
+ARG TARGETOS TARGETARCH
+
+WORKDIR /src
+
+COPY go.mod *.go docker-stats-exporter.conf ./
+RUN go test ./...
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
+    go build -trimpath -ldflags="-s -w" -o /out/docker-stats-exporter .
+
+FROM scratch
 
 WORKDIR /opt/docker-stats-exporter
 
-COPY docker-stats-exporter.sh docker-stats-exporter.conf ./
-RUN chmod 0755 docker-stats-exporter.sh
+COPY --from=build /out/docker-stats-exporter ./
+COPY docker-stats-exporter.conf ./
 
 EXPOSE 9417
 
-ENTRYPOINT ["./docker-stats-exporter.sh"]
+ENTRYPOINT ["/opt/docker-stats-exporter/docker-stats-exporter"]

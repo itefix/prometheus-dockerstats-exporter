@@ -6,3 +6,5 @@
 .claude/
 *.log
 .env
+/docker-stats-exporter
+/prometheus-dockerstats-exporter

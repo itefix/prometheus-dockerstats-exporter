@@ -4,6 +4,27 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.0] - 2026-11-27
+
+### Changed
+
+- Rewritten in Go. Statistics are read from the Docker Engine API, and the image contains only a static binary and the configuration file (no shell or Docker CLI).
+- The network and block I/O `*_total` metrics are declared as counters instead of gauges.
+- Byte values are exact instead of being converted from the rounded sizes printed by `docker stats`.
+- The configuration file is parsed instead of sourced by a shell: only literal `KEY=VALUE` settings are accepted.
+- Command line options override configuration files regardless of their order.
+- Logs go to standard output only; no log, PID or metrics files are written.
+- TLS connections to the Docker daemon (`DOCKER_TLS_VERIFY`) are not supported.
+
+### Removed
+
+- The bash script `docker-stats-exporter.sh`.
+
+### Fixed
+
+- `docker_stats_exporter_scrape_duration_seconds` reports the duration of the collection instead of the exporter's uptime.
+- All samples of a metric are grouped under its `HELP` and `TYPE` lines.
+
 ## [1.0.0] - 2026-10-29
 
 ### Added
@@ -13,4 +34,5 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Initial release: Docker container exposing CPU, memory, network I/O, block I/O and PID statistics in Prometheus format.
 - Example Prometheus configuration and multi-host Grafana dashboard.
 
+[2.0.0]: https://github.com/itefix/prometheus-dockerstats-exporter/releases/tag/2.0.0
 [1.0.0]: https://github.com/itefix/prometheus-dockerstats-exporter/releases/tag/1.0.0
