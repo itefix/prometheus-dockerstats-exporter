@@ -12,14 +12,21 @@ import (
 
 const sampleStats = `{
   "read": "2026-01-01T00:00:00Z",
-  "cpu_stats": {"cpu_usage": {"total_usage": 300}, "system_cpu_usage": 2000, "online_cpus": 4},
+  "cpu_stats": {"cpu_usage": {"total_usage": 300}, "system_cpu_usage": 2000, "online_cpus": 4,
+    "throttling_data": {"periods": 10, "throttled_periods": 4, "throttled_time": 2500000000}},
   "precpu_stats": {"cpu_usage": {"total_usage": 100}, "system_cpu_usage": 1000},
-  "memory_stats": {"usage": 1500, "limit": 4000, "stats": {"inactive_file": 500}},
-  "networks": {"eth0": {"rx_bytes": 10, "tx_bytes": 20}, "eth1": {"rx_bytes": 1, "tx_bytes": 2}},
+  "memory_stats": {"usage": 1500, "limit": 4000, "stats": {"inactive_file": 500, "file": 600, "anon": 300}},
+  "networks": {"eth0": {"rx_bytes": 10, "tx_bytes": 20, "rx_packets": 3, "rx_errors": 1, "tx_dropped": 2}, "eth1": {"rx_bytes": 1, "tx_bytes": 2, "rx_packets": 4}},
   "blkio_stats": {"io_service_bytes_recursive": [
     {"op": "Read", "value": 5}, {"op": "write", "value": 7}, {"op": "read", "value": 3}, {"op": "Total", "value": 99}
   ]},
-  "pids_stats": {"current": 6}
+  "pids_stats": {"current": 6, "limit": 100}
+}`
+
+const sampleInspect = `{
+  "RestartCount": 2,
+  "State": {"Status": "running", "OOMKilled": true, "ExitCode": 137, "StartedAt": "2026-01-01T00:00:10.5Z",
+            "Health": {"Status": "unhealthy", "FailingStreak": 3}}
 }`
 
 // fakeDocker serves canned responses by path; unknown paths return 404.
@@ -47,12 +54,13 @@ func fakeDocker(t *testing.T, responses map[string]string) *DockerClient {
 func TestCollect(t *testing.T) {
 	docker := fakeDocker(t, map[string]string{
 		"/containers/json": `[
-			{"Id": "0123456789abcdef", "Names": ["/other/alias", "/web"]},
+			{"Id": "0123456789abcdef", "Names": ["/other/alias", "/web"], "Image": "nginx:1", "ImageID": "sha256:abc"},
 			{"Id": "gone", "Names": ["/gone"]},
 			{"Id": "stopped", "Names": ["/stopped"]},
 			{"Id": "broken", "Names": ["/broken"]}
 		]`,
 		"/containers/0123456789abcdef/stats": sampleStats,
+		"/containers/0123456789abcdef/json":  sampleInspect,
 		"/containers/stopped/stats":          `{"read": "0001-01-01T00:00:00Z"}`,
 		"/containers/broken/stats":           "fail",
 	})
@@ -64,7 +72,12 @@ func TestCollect(t *testing.T) {
 	want := ContainerMetrics{
 		ID: "0123456789ab", Name: "web", CPUPercent: 80,
 		MemoryUsage: 1000, MemoryLimit: 4000, MemoryPercent: 25,
-		NetworkRx: 11, NetworkTx: 22, BlockRead: 8, BlockWrite: 7, PIDs: 6,
+		NetworkRx: 11, NetworkTx: 22, BlockRead: 8, BlockWrite: 7, PIDs: 6, PIDsLimit: 100,
+		CPUSeconds: 3e-7, CPUPeriods: 10, CPUThrottledPeriods: 4, CPUThrottledSeconds: 2.5,
+		MemoryCache: 600, MemoryRSS: 300,
+		NetworkRxPackets: 7, NetworkRxErrors: 1, NetworkTxDropped: 2,
+		Image: "nginx:1", ImageID: "sha256:abc", State: "running", Health: "unhealthy", HealthFailing: 3,
+		RestartCount: 2, OOMKilled: true, ExitCode: 137, StartedAt: 1767225610.5,
 	}
 	if len(got) != 1 || got[0] != want {
 		t.Errorf("got %+v, want [%+v]", got, want)
@@ -119,6 +132,10 @@ docker_container_cpu_usage_percent{instance="host\"1",container_id="bbb",contain
 		"# TYPE docker_container_block_io_read_bytes_total counter\n",
 		"# TYPE docker_container_block_io_write_bytes_total counter\n",
 		"# TYPE docker_container_pids gauge\n",
+		"# TYPE docker_container_cpu_throttled_periods_total counter\n",
+		`docker_container_state{instance="host\"1",container_id="aaa",container_name="one",state="running"} 0`,
+		`docker_container_health_status{instance="host\"1",container_id="aaa",container_name="one",status="none"} 0`,
+		`docker_container_info{instance="host\"1",container_id="aaa",container_name="one",image="",image_id=""} 1`,
 		`docker_stats_exporter_up{instance="host\"1"} 1`,
 		`docker_stats_exporter_last_scrape_timestamp_seconds{instance="host\"1"} 1700000000`,
 		`docker_stats_exporter_scrape_duration_seconds{instance="host\"1"} 1.500`,

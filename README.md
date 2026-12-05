@@ -108,12 +108,33 @@ To reach the daemon somewhere other than `/var/run/docker.sock`, set `DOCKER_HOS
 | `docker_container_block_io_read_bytes_total` | Total block I/O bytes read |
 | `docker_container_block_io_write_bytes_total` | Total block I/O bytes written |
 | `docker_container_pids` | Number of PIDs in the container |
+| `docker_container_pids_limit` | PID limit (`0` if unlimited) |
+| `docker_container_cpu_usage_seconds_total` | Total CPU time consumed (use with `rate()`) |
+| `docker_container_cpu_periods_total` | Enforced CPU scheduler periods |
+| `docker_container_cpu_throttled_periods_total` | Periods in which the container was throttled |
+| `docker_container_cpu_throttled_seconds_total` | Total time the container was throttled |
+| `docker_container_memory_cache_bytes` | Page cache memory |
+| `docker_container_memory_rss_bytes` | Anonymous (RSS) memory |
+| `docker_container_memory_swap_bytes` | Swap usage (`0` if not reported) |
+| `docker_container_memory_max_usage_bytes` | Peak memory usage (cgroup v1 only) |
+| `docker_container_memory_failcnt_total` | Times the memory limit was hit (cgroup v1 only) |
+| `docker_container_network_{rx,tx}_packets_total` | Network packets received/transmitted |
+| `docker_container_network_{rx,tx}_errors_total` | Network errors on receive/transmit |
+| `docker_container_network_{rx,tx}_dropped_total` | Network packets dropped on receive/transmit |
+| `docker_container_info` | Always `1`; adds `image` and `image_id` labels |
+| `docker_container_state` | `1` for the current `state` (created, running, paused, restarting, removing, exited, dead) |
+| `docker_container_health_status` | `1` for the current `status` (none, starting, healthy, unhealthy) |
+| `docker_container_health_failing_streak` | Consecutive failed healthchecks |
+| `docker_container_restart_count` | Times the daemon restarted the container |
+| `docker_container_oom_killed` | `1` if the container was last stopped by the OOM killer |
+| `docker_container_last_exit_code` | Exit code of the container's last run |
+| `docker_container_started_at_timestamp_seconds` | Unix time the container last started |
 | `docker_stats_exporter_up` | Exporter status (`1`=up, `0`=down) |
 | `docker_stats_exporter_last_scrape_timestamp_seconds` | Timestamp of the latest successful scrape |
 | `docker_stats_exporter_scrape_duration_seconds` | Duration of the latest successful scrape |
 | `docker_stats_exporter_last_error_timestamp_seconds` | Timestamp of the latest failure, present while `docker_stats_exporter_up` is `0` |
 
-Container metrics include `instance`, `container_id`, and `container_name` labels. Exporter metrics include the `instance` label.
+Container metrics include `instance`, `container_id`, and `container_name` labels. The state and health metrics add `state` or `status`; `docker_container_info` adds `image` and `image_id`. Each container now costs one extra `GET /containers/{id}/json` request per scrape. Exporter metrics include the `instance` label.
 
 ## Prometheus configuration
 
@@ -134,7 +155,7 @@ For a remote host, replace `localhost` with the Docker host's reachable address.
 
 ## Grafana dashboard
 
-Import [grafana-dashboard.json](grafana-dashboard.json) into Grafana and select your Prometheus datasource. The dashboard includes multi-host and container filters, overview statistics, CPU and memory charts, network and disk I/O, and top-container tables.
+Import [grafana-dashboard.json](grafana-dashboard.json) into Grafana and select your Prometheus datasource. The dashboard includes multi-host and container filters, overview statistics, CPU and memory charts, network and disk I/O, and top-container tables. Further panels cover health, restarts and OOM kills, CPU throttling, network errors and drops, uptime, memory breakdown and PID limits.
 
 ## Troubleshooting
 

@@ -4,6 +4,16 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- CPU metrics: usage seconds counter, scheduler periods and throttling.
+- Memory metrics: cache, RSS, swap, peak usage and limit hits (the last two on cgroup v1 only).
+- Network packets, errors and drops, and the PID limit.
+- Container state metrics from the inspect API: info (image), state, health status and failing streak, restart count, OOM-killed flag, last exit code and start time.
+- Grafana dashboard panels for unhealthy, OOM-killed and restarting containers, CPU throttling, network errors and drops, uptime, restart count, memory breakdown and PID limit usage.
+
 ## [2.0.0] - 2026-11-27
 
 ### Changed

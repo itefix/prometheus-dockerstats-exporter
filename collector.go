@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"time"
 )
 
 // maxParallelStats bounds the number of concurrent stats requests.
@@ -22,6 +23,44 @@ type ContainerMetrics struct {
 	BlockRead     uint64
 	BlockWrite    uint64
 	PIDs          uint64
+	PIDsLimit     uint64
+
+	CPUSeconds          float64
+	CPUPeriods          uint64
+	CPUThrottledPeriods uint64
+	CPUThrottledSeconds float64
+
+	MemoryCache    uint64
+	MemoryRSS      uint64
+	MemorySwap     uint64
+	MemoryMaxUsage uint64
+	MemoryFailcnt  uint64
+
+	NetworkRxPackets uint64
+	NetworkTxPackets uint64
+	NetworkRxErrors  uint64
+	NetworkTxErrors  uint64
+	NetworkRxDropped uint64
+	NetworkTxDropped uint64
+
+	Image, ImageID string
+	State          string
+	Health         string // none, starting, healthy or unhealthy
+	HealthFailing  int
+	RestartCount   int
+	OOMKilled      bool
+	ExitCode       int
+	StartedAt      float64 // Unix seconds, 0 if unknown
+}
+
+// firstStat returns the value of the first key present in the memory stats.
+func firstStat(m map[string]uint64, keys ...string) uint64 {
+	for _, k := range keys {
+		if v, ok := m[k]; ok {
+			return v
+		}
+	}
+	return 0
 }
 
 // cpuPercent follows the calculation of "docker stats" on Linux: 100% equals
@@ -52,7 +91,7 @@ func memoryUsage(s Stats) uint64 {
 	return usage
 }
 
-func containerMetrics(c Container, s Stats) ContainerMetrics {
+func containerMetrics(c Container, s Stats, info ContainerInfo) ContainerMetrics {
 	m := ContainerMetrics{
 		ID:          c.ShortID(),
 		Name:        c.Name(),
@@ -60,6 +99,34 @@ func containerMetrics(c Container, s Stats) ContainerMetrics {
 		MemoryUsage: memoryUsage(s),
 		MemoryLimit: s.MemoryStats.Limit,
 		PIDs:        s.PidsStats.Current,
+		PIDsLimit:   s.PidsStats.Limit,
+
+		CPUSeconds:          float64(s.CPUStats.CPUUsage.TotalUsage) / 1e9,
+		CPUPeriods:          s.CPUStats.Throttling.Periods,
+		CPUThrottledPeriods: s.CPUStats.Throttling.ThrottledPeriods,
+		CPUThrottledSeconds: float64(s.CPUStats.Throttling.ThrottledTime) / 1e9,
+
+		// cgroup v1 names first, then the cgroup v2 equivalents.
+		MemoryCache:    firstStat(s.MemoryStats.Stats, "total_cache", "cache", "file"),
+		MemoryRSS:      firstStat(s.MemoryStats.Stats, "total_rss", "rss", "anon"),
+		MemorySwap:     firstStat(s.MemoryStats.Stats, "total_swap", "swap"),
+		MemoryMaxUsage: s.MemoryStats.MaxUsage,
+		MemoryFailcnt:  s.MemoryStats.Failcnt,
+
+		Image:        c.Image,
+		ImageID:      c.ImageID,
+		State:        info.State.Status,
+		Health:       "none",
+		RestartCount: info.RestartCount,
+		OOMKilled:    info.State.OOMKilled,
+		ExitCode:     info.State.ExitCode,
+	}
+	if h := info.State.Health; h != nil && h.Status != "" {
+		m.Health = h.Status
+		m.HealthFailing = h.FailingStreak
+	}
+	if t, err := time.Parse(time.RFC3339Nano, info.State.StartedAt); err == nil && t.Unix() > 0 {
+		m.StartedAt = float64(t.UnixNano()) / 1e9
 	}
 	if m.MemoryLimit > 0 {
 		m.MemoryPercent = float64(m.MemoryUsage) / float64(m.MemoryLimit) * 100
@@ -67,6 +134,12 @@ func containerMetrics(c Container, s Stats) ContainerMetrics {
 	for _, n := range s.Networks {
 		m.NetworkRx += n.RxBytes
 		m.NetworkTx += n.TxBytes
+		m.NetworkRxPackets += n.RxPackets
+		m.NetworkTxPackets += n.TxPackets
+		m.NetworkRxErrors += n.RxErrors
+		m.NetworkTxErrors += n.TxErrors
+		m.NetworkRxDropped += n.RxDropped
+		m.NetworkTxDropped += n.TxDropped
 	}
 	for _, e := range s.BlkioStats.IOServiceBytes {
 		if e.Op == "" {
@@ -93,6 +166,7 @@ func collect(ctx context.Context, docker *DockerClient, log *Logger) ([]Containe
 	}
 
 	stats := make([]Stats, len(containers))
+	infos := make([]ContainerInfo, len(containers))
 	errs := make([]error, len(containers))
 	slots := make(chan struct{}, maxParallelStats)
 	var wg sync.WaitGroup
@@ -103,6 +177,9 @@ func collect(ctx context.Context, docker *DockerClient, log *Logger) ([]Containe
 			defer wg.Done()
 			defer func() { <-slots }()
 			stats[i], errs[i] = docker.Stats(ctx, c.ID)
+			if errs[i] == nil && !stats[i].Read.IsZero() {
+				infos[i], errs[i] = docker.Inspect(ctx, c.ID)
+			}
 		}()
 	}
 	wg.Wait()
@@ -125,7 +202,7 @@ func collect(ctx context.Context, docker *DockerClient, log *Logger) ([]Containe
 			// The daemon returns an empty sample for stopped containers.
 			log.Debugf("Container %s (%s) is not running, skipping", c.Name(), c.ShortID())
 		default:
-			m := containerMetrics(c, stats[i])
+			m := containerMetrics(c, stats[i], infos[i])
 			log.Debugf("Processed container: %+v", m)
 			result = append(result, m)
 		}

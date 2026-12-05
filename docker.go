@@ -26,8 +26,26 @@ type DockerClient struct {
 
 // Container is an entry of the container list.
 type Container struct {
-	ID    string   `json:"Id"`
-	Names []string `json:"Names"`
+	ID      string   `json:"Id"`
+	Names   []string `json:"Names"`
+	Image   string   `json:"Image"`
+	ImageID string   `json:"ImageID"`
+}
+
+// ContainerInfo is the subset of the container inspect response used by the
+// exporter.
+type ContainerInfo struct {
+	RestartCount int `json:"RestartCount"`
+	State        struct {
+		Status    string `json:"Status"`
+		OOMKilled bool   `json:"OOMKilled"`
+		ExitCode  int    `json:"ExitCode"`
+		StartedAt string `json:"StartedAt"`
+		Health    *struct {
+			Status        string `json:"Status"`
+			FailingStreak int    `json:"FailingStreak"`
+		} `json:"Health"`
+	} `json:"State"`
 }
 
 // Name returns the container name without the leading slash. Legacy links add
@@ -60,6 +78,11 @@ type CPUStats struct {
 	} `json:"cpu_usage"`
 	SystemUsage uint64 `json:"system_cpu_usage"`
 	OnlineCPUs  uint32 `json:"online_cpus"`
+	Throttling  struct {
+		Periods          uint64 `json:"periods"`
+		ThrottledPeriods uint64 `json:"throttled_periods"`
+		ThrottledTime    uint64 `json:"throttled_time"` // nanoseconds
+	} `json:"throttling_data"`
 }
 
 // Stats is the subset of the container stats response used by the exporter.
@@ -68,13 +91,21 @@ type Stats struct {
 	CPUStats    CPUStats  `json:"cpu_stats"`
 	PreCPUStats CPUStats  `json:"precpu_stats"`
 	MemoryStats struct {
-		Usage uint64            `json:"usage"`
-		Limit uint64            `json:"limit"`
-		Stats map[string]uint64 `json:"stats"`
+		Usage    uint64            `json:"usage"`
+		MaxUsage uint64            `json:"max_usage"` // cgroup v1 only
+		Failcnt  uint64            `json:"failcnt"`   // cgroup v1 only
+		Limit    uint64            `json:"limit"`
+		Stats    map[string]uint64 `json:"stats"`
 	} `json:"memory_stats"`
 	Networks map[string]struct {
-		RxBytes uint64 `json:"rx_bytes"`
-		TxBytes uint64 `json:"tx_bytes"`
+		RxBytes   uint64 `json:"rx_bytes"`
+		TxBytes   uint64 `json:"tx_bytes"`
+		RxPackets uint64 `json:"rx_packets"`
+		TxPackets uint64 `json:"tx_packets"`
+		RxErrors  uint64 `json:"rx_errors"`
+		TxErrors  uint64 `json:"tx_errors"`
+		RxDropped uint64 `json:"rx_dropped"`
+		TxDropped uint64 `json:"tx_dropped"`
 	} `json:"networks"`
 	BlkioStats struct {
 		IOServiceBytes []struct {
@@ -84,6 +115,7 @@ type Stats struct {
 	} `json:"blkio_stats"`
 	PidsStats struct {
 		Current uint64 `json:"current"`
+		Limit   uint64 `json:"limit"`
 	} `json:"pids_stats"`
 }
 
@@ -173,4 +205,11 @@ func (c *DockerClient) Stats(ctx context.Context, id string) (Stats, error) {
 	var s Stats
 	err := c.getJSON(ctx, "/containers/"+url.PathEscape(id)+"/stats?stream=false", &s)
 	return s, err
+}
+
+// Inspect returns the state of one container.
+func (c *DockerClient) Inspect(ctx context.Context, id string) (ContainerInfo, error) {
+	var info ContainerInfo
+	err := c.getJSON(ctx, "/containers/"+url.PathEscape(id)+"/json", &info)
+	return info, err
 }
