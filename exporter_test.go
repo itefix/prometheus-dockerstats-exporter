@@ -68,7 +68,7 @@ func TestCollect(t *testing.T) {
 		"/containers/broken/stats":           "fail",
 	})
 
-	got, err := collect(context.Background(), docker, map[string]previousSample{}, NewLogger(io.Discard, LevelError))
+	got, err := collect(context.Background(), docker, map[string]previousSample{}, false, NewLogger(io.Discard, LevelError))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,8 +82,11 @@ func TestCollect(t *testing.T) {
 		Image: "nginx:1", ImageID: "sha256:abc", State: "running", Health: "unhealthy", HealthFailing: 3,
 		RestartCount: 2, OOMKilled: true, ExitCode: 137, StartedAt: 1767225610.5,
 	}
-	if len(got) != 1 || got[0] != want {
-		t.Errorf("got %+v, want [%+v]", got, want)
+	if len(got.containers) != 1 || got.containers[0] != want {
+		t.Errorf("got %+v, want [%+v]", got.containers, want)
+	}
+	if got.failed != 1 || got.skipped != 2 || got.host != nil {
+		t.Errorf("got failed=%d skipped=%d host=%v", got.failed, got.skipped, got.host)
 	}
 }
 
@@ -93,11 +96,11 @@ func TestCollectRestarting(t *testing.T) {
 		"/containers/a/stats": `{"read": "0001-01-01T00:00:00Z"}`,
 		"/containers/a/json":  `{"RestartCount": 236, "State": {"Status": "restarting", "ExitCode": 1}}`,
 	})
-	got, err := collect(context.Background(), docker, map[string]previousSample{}, NewLogger(io.Discard, LevelError))
+	got, err := collect(context.Background(), docker, map[string]previousSample{}, false, NewLogger(io.Discard, LevelError))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 1 || !got[0].NoStats || got[0].State != "restarting" || got[0].RestartCount != 236 {
+	if c := got.containers; len(c) != 1 || !c[0].NoStats || c[0].State != "restarting" || c[0].RestartCount != 236 {
 		t.Fatalf("got %+v", got)
 	}
 	out := string(renderMetrics("h", got, time.Unix(1700000000, 0), 0))
@@ -106,6 +109,39 @@ func TestCollectRestarting(t *testing.T) {
 	}
 	if strings.Contains(out, "docker_container_cpu_usage_percent{") {
 		t.Errorf("unexpected resource metrics in:\n%s", out)
+	}
+}
+
+func TestCollectStoppedAndHost(t *testing.T) {
+	docker := fakeDocker(t, map[string]string{
+		"/containers/json": `[{"Id": "a", "Names": ["/a"], "State": "exited",
+			"Labels": {"com.docker.compose.project": "shop", "com.docker.compose.service": "db"}}]`,
+		"/containers/a/json": `{"State": {"Status": "exited", "ExitCode": 3, "FinishedAt": "2026-01-01T00:00:20Z",
+			"Health": {"Status": "unhealthy", "Log": [{"Start": "2026-01-01T00:00:01Z", "End": "2026-01-01T00:00:01.25Z"}]}},
+			"HostConfig": {"CpuQuota": 50000, "MemoryReservation": 1024, "RestartPolicy": {"Name": "no"}}}`,
+		"/info": `{"ServerVersion": "29.0.0", "NCPU": 8, "MemTotal": 1000, "Images": 3, "ContainersStopped": 1}`,
+	})
+	got, err := collect(context.Background(), docker, map[string]previousSample{}, true, NewLogger(io.Discard, LevelError))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := string(renderMetrics("h", got, time.Unix(1700000000, 0), 0))
+	series := `{instance="h",container_id="a",container_name="a"`
+	for _, want := range []string{
+		"docker_container_last_exit_code" + series + "} 3",
+		"docker_container_finished_at_timestamp_seconds" + series + "} 1767225620",
+		"docker_container_cpu_limit_cores" + series + "} 0.5",
+		"docker_container_memory_reservation_bytes" + series + "} 1024",
+		"docker_container_health_check_duration_seconds" + series + "} 0.25",
+		`compose_project="shop",compose_service="db",restart_policy="no"} 1`,
+		`docker_host_cpus{instance="h"} 8`,
+		`docker_host_containers{instance="h",state="stopped"} 1`,
+		`docker_host_info{instance="h",version="29.0.0"} 1`,
+		`docker_stats_exporter_build_info{instance="h",version="dev"} 1`,
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in:\n%s", want, out)
+		}
 	}
 }
 
@@ -118,6 +154,8 @@ func TestCollectUsesPreviousSample(t *testing.T) {
 			_, _ = io.WriteString(w, `[{"Id": "a", "Names": ["/a"]}]`)
 		case "/containers/a/json":
 			fmt.Fprintf(w, `{"State": {"Status": "running", "StartedAt": %q}}`, startedAt)
+		case "/info":
+			_, _ = io.WriteString(w, `{}`)
 		default:
 			queries = append(queries, r.URL.RawQuery)
 			_, _ = io.WriteString(w, sampleStats)
@@ -130,11 +168,11 @@ func TestCollectUsesPreviousSample(t *testing.T) {
 	}
 	previous := map[string]previousSample{}
 	run := func() ContainerMetrics {
-		got, err := collect(context.Background(), docker, previous, NewLogger(io.Discard, LevelError))
-		if err != nil || len(got) != 1 {
+		got, err := collect(context.Background(), docker, previous, false, NewLogger(io.Discard, LevelError))
+		if err != nil || len(got.containers) != 1 {
 			t.Fatalf("got %+v, %v", got, err)
 		}
-		return got[0]
+		return got.containers[0]
 	}
 
 	run()
@@ -163,7 +201,7 @@ func TestCollectFailures(t *testing.T) {
 		},
 	}
 	for name, responses := range cases {
-		if _, err := collect(context.Background(), fakeDocker(t, responses), map[string]previousSample{}, NewLogger(io.Discard, LevelError)); err == nil {
+		if _, err := collect(context.Background(), fakeDocker(t, responses), map[string]previousSample{}, false, NewLogger(io.Discard, LevelError)); err == nil {
 			t.Errorf("%s: expected an error", name)
 		}
 	}
@@ -185,10 +223,10 @@ func TestCPUPercentWithoutDelta(t *testing.T) {
 }
 
 func TestRenderMetrics(t *testing.T) {
-	out := string(renderMetrics(`host"1`, []ContainerMetrics{
+	out := string(renderMetrics(`host"1`, snapshot{containers: []ContainerMetrics{
 		{ID: "aaa", Name: "one", CPUPercent: 1.234, MemoryUsage: 5000000000},
 		{ID: "bbb", Name: "two"},
-	}, time.Unix(1700000000, 0), 1500*time.Millisecond))
+	}}, time.Unix(1700000000, 0), 1500*time.Millisecond))
 
 	for _, want := range []string{
 		// Samples of one family must be contiguous.
@@ -205,7 +243,7 @@ docker_container_cpu_usage_percent{instance="host\"1",container_id="bbb",contain
 		"# TYPE docker_container_cpu_throttled_periods_total counter\n",
 		`docker_container_state{instance="host\"1",container_id="aaa",container_name="one",state="running"} 0`,
 		`docker_container_health_status{instance="host\"1",container_id="aaa",container_name="one",status="none"} 0`,
-		`docker_container_info{instance="host\"1",container_id="aaa",container_name="one",image="",image_id=""} 1`,
+		`docker_container_info{instance="host\"1",container_id="aaa",container_name="one",image="",image_id="",compose_project="",compose_service="",restart_policy=""} 1`,
 		`docker_stats_exporter_up{instance="host\"1"} 1`,
 		`docker_stats_exporter_last_scrape_timestamp_seconds{instance="host\"1"} 1700000000`,
 		`docker_stats_exporter_scrape_duration_seconds{instance="host\"1"} 1.500`,

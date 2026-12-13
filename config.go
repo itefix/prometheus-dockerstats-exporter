@@ -23,6 +23,8 @@ type Config struct {
 	BindAddress  string
 	InstanceName string
 	TestServer   bool
+
+	IncludeStopped bool
 }
 
 // options maps command line flags to configuration file keys.
@@ -34,6 +36,7 @@ var options = []struct {
 	{"log-level", "LOG_LEVEL", "Log level: DEBUG, INFO, WARN, ERROR (default: INFO)"},
 	{"bind-address", "BIND_ADDRESS", "Address to bind to (default: 0.0.0.0)"},
 	{"instance-name", "INSTANCE_NAME", "Instance name for metrics labels (default: hostname)"},
+	{"include-stopped", "INCLUDE_STOPPED", "Also report stopped containers: true or false (default: false)"},
 }
 
 // loadConfig resolves the settings. In increasing order of precedence the
@@ -69,6 +72,8 @@ func loadConfig(args []string, defaultFile string, out io.Writer) (Config, error
 		"LOG_LEVEL":     "INFO",
 		"BIND_ADDRESS":  "0.0.0.0",
 		"INSTANCE_NAME": os.Getenv("INSTANCE_NAME"),
+
+		"INCLUDE_STOPPED": "false",
 	}
 
 	if err := readConfigFile(defaultFile, values); err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -97,6 +102,10 @@ func loadConfig(args []string, defaultFile string, out io.Writer) (Config, error
 		return cfg, fmt.Errorf("invalid interval %q", values["INTERVAL"])
 	}
 	cfg.Interval = time.Duration(seconds * float64(time.Second))
+
+	if cfg.IncludeStopped, err = strconv.ParseBool(values["INCLUDE_STOPPED"]); err != nil {
+		return cfg, fmt.Errorf("invalid include-stopped value %q", values["INCLUDE_STOPPED"])
+	}
 
 	cfg.LogLevel = parseLevel(values["LOG_LEVEL"])
 	cfg.BindAddress = values["BIND_ADDRESS"]

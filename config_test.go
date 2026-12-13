@@ -59,6 +59,7 @@ func TestLoadConfigErrors(t *testing.T) {
 	for _, args := range [][]string{
 		{"--port", "0"},
 		{"--port", "http"},
+		{"--include-stopped", "maybe"},
 		{"--interval", "0"},
 		{"--interval", "NaN"},
 		{"--interval", "+Inf"},

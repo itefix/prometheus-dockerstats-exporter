@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- `--include-stopped` / `INCLUDE_STOPPED` to report the state of stopped containers.
+- CPU user and system time, CPU limit, memory reservation, shared, kernel and dirty memory, major page faults, finish time and healthcheck duration metrics.
+- Compose project, Compose service and restart policy labels on `docker_container_info`.
+- Docker host metrics, exporter version and the number of failed and skipped containers.
+- Grafana dashboard panels for the new metrics.
+
 ### Changed
 
 - Collection is much faster: after a container's first sample, its statistics are read without waiting, and CPU usage is averaged over the time since the previous collection.

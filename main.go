@@ -19,6 +19,9 @@ import (
 	"time"
 )
 
+// version is set at build time with -ldflags "-X main.version=...".
+var version = "dev"
+
 const (
 	pingTimeout       = 5 * time.Second
 	minCollectTimeout = 30 * time.Second
@@ -78,7 +81,7 @@ func main() {
 // run serves metrics until ctx is cancelled.
 func run(ctx context.Context, cfg Config, out io.Writer) error {
 	log := NewLogger(out, cfg.LogLevel)
-	log.Infof("Starting Prometheus Docker Stats Exporter")
+	log.Infof("Starting Prometheus Docker Stats Exporter %s", version)
 	log.Infof("Configuration: Port=%d, Interval=%s, LogLevel=%s", cfg.Port, cfg.Interval, cfg.LogLevel)
 
 	var docker *DockerClient
@@ -160,7 +163,7 @@ func collectLoop(ctx context.Context, cfg Config, docker *DockerClient, store *m
 	for ctx.Err() == nil {
 		start := time.Now()
 		collectCtx, cancel := context.WithTimeout(ctx, timeout)
-		containers, err := collect(collectCtx, docker, previous, log)
+		snap, err := collect(collectCtx, docker, previous, cfg.IncludeStopped, log)
 		cancel()
 		if ctx.Err() != nil {
 			return
@@ -171,11 +174,11 @@ func collectLoop(ctx context.Context, cfg Config, docker *DockerClient, store *m
 			log.Warnf("Metrics collection failed, will retry: %v", err)
 			store.Set(renderFailure(cfg.InstanceName, time.Now()))
 		} else {
-			if len(containers) == 0 {
-				log.Infof("No running containers found")
+			if len(snap.containers) == 0 {
+				log.Infof("No containers found")
 			}
-			store.Set(renderMetrics(cfg.InstanceName, containers, time.Now(), duration))
-			log.Debugf("Collected %d containers in %s", len(containers), duration)
+			store.Set(renderMetrics(cfg.InstanceName, snap, time.Now(), duration))
+			log.Debugf("Collected %d containers in %s", len(snap.containers), duration)
 		}
 
 		wait := cfg.Interval - duration

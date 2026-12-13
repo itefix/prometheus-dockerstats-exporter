@@ -31,6 +31,8 @@ type Container struct {
 	Image   string   `json:"Image"`
 	ImageID string   `json:"ImageID"`
 	State   string   `json:"State"`
+
+	Labels map[string]string `json:"Labels"`
 }
 
 // ContainerInfo is the subset of the container inspect response used by the
@@ -38,15 +40,40 @@ type Container struct {
 type ContainerInfo struct {
 	RestartCount int `json:"RestartCount"`
 	State        struct {
-		Status    string `json:"Status"`
-		OOMKilled bool   `json:"OOMKilled"`
-		ExitCode  int    `json:"ExitCode"`
-		StartedAt string `json:"StartedAt"`
-		Health    *struct {
+		Status     string `json:"Status"`
+		OOMKilled  bool   `json:"OOMKilled"`
+		ExitCode   int    `json:"ExitCode"`
+		StartedAt  string `json:"StartedAt"`
+		FinishedAt string `json:"FinishedAt"`
+		Health     *struct {
 			Status        string `json:"Status"`
 			FailingStreak int    `json:"FailingStreak"`
+			Log           []struct {
+				Start time.Time `json:"Start"`
+				End   time.Time `json:"End"`
+			} `json:"Log"`
 		} `json:"Health"`
 	} `json:"State"`
+	HostConfig struct {
+		NanoCpus          int64  `json:"NanoCpus"`
+		CPUQuota          int64  `json:"CpuQuota"`
+		CPUPeriod         int64  `json:"CpuPeriod"`
+		MemoryReservation uint64 `json:"MemoryReservation"`
+		RestartPolicy     struct {
+			Name string `json:"Name"`
+		} `json:"RestartPolicy"`
+	} `json:"HostConfig"`
+}
+
+// HostInfo is the subset of the daemon information used by the exporter.
+type HostInfo struct {
+	ServerVersion     string `json:"ServerVersion"`
+	NCPU              int    `json:"NCPU"`
+	MemTotal          uint64 `json:"MemTotal"`
+	Images            int    `json:"Images"`
+	ContainersRunning int    `json:"ContainersRunning"`
+	ContainersPaused  int    `json:"ContainersPaused"`
+	ContainersStopped int    `json:"ContainersStopped"`
 }
 
 // Name returns the container name without the leading slash. Legacy links add
@@ -74,8 +101,10 @@ func (c Container) ShortID() string {
 // CPUStats is one CPU usage sample.
 type CPUStats struct {
 	CPUUsage struct {
-		TotalUsage  uint64   `json:"total_usage"`
-		PercpuUsage []uint64 `json:"percpu_usage"`
+		TotalUsage        uint64   `json:"total_usage"`
+		UsageInUsermode   uint64   `json:"usage_in_usermode"`
+		UsageInKernelmode uint64   `json:"usage_in_kernelmode"`
+		PercpuUsage       []uint64 `json:"percpu_usage"`
 	} `json:"cpu_usage"`
 	SystemUsage uint64 `json:"system_cpu_usage"`
 	OnlineCPUs  uint32 `json:"online_cpus"`
@@ -192,11 +221,22 @@ func (c *DockerClient) Ping(ctx context.Context) error {
 	return resp.Body.Close()
 }
 
-// Containers lists the running containers.
-func (c *DockerClient) Containers(ctx context.Context) ([]Container, error) {
+// Containers lists the running containers, or with all also the stopped ones.
+func (c *DockerClient) Containers(ctx context.Context, all bool) ([]Container, error) {
+	path := "/containers/json"
+	if all {
+		path += "?all=1"
+	}
 	var list []Container
-	err := c.getJSON(ctx, "/containers/json", &list)
+	err := c.getJSON(ctx, path, &list)
 	return list, err
+}
+
+// Info returns information about the daemon and its host.
+func (c *DockerClient) Info(ctx context.Context) (HostInfo, error) {
+	var info HostInfo
+	err := c.getJSON(ctx, "/info", &info)
+	return info, err
 }
 
 // Stats returns one statistics sample. With oneShot the daemon answers at once

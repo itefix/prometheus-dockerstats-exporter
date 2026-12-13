@@ -76,11 +76,12 @@ Available options:
 | `--log-level LEVEL` | `INFO` | Log level: `DEBUG`, `INFO`, `WARN`, or `ERROR` |
 | `--bind-address ADDR` | `0.0.0.0` | Address to bind the HTTP server to inside the container |
 | `--instance-name NAME` | Container hostname | Instance name used in metric labels |
+| `--include-stopped BOOL` | `false` | Also report stopped containers, with state metrics only |
 | `--config FILE` | `/opt/docker-stats-exporter/docker-stats-exporter.conf` | Configuration file path |
 | `--test-server` | — | Serve test metrics without connecting to Docker |
 | `--help` | — | Show usage |
 
-The image includes a default configuration file. It holds one `KEY=VALUE` setting per line (`PORT`, `INTERVAL`, `LOG_LEVEL`, `BIND_ADDRESS`, `INSTANCE_NAME`); it is not run by a shell. Command line options override configuration files, and `INSTANCE_NAME` can also be set as an environment variable. To use a customized file, mount it into the container and pass its path with `--config`:
+The image includes a default configuration file. It holds one `KEY=VALUE` setting per line (`PORT`, `INTERVAL`, `LOG_LEVEL`, `BIND_ADDRESS`, `INSTANCE_NAME`, `INCLUDE_STOPPED`); it is not run by a shell. Command line options override configuration files, and `INSTANCE_NAME` can also be set as an environment variable. To use a customized file, mount it into the container and pass its path with `--config`:
 
 ```bash
 docker run -d \
@@ -121,7 +122,7 @@ To reach the daemon somewhere other than `/var/run/docker.sock`, set `DOCKER_HOS
 | `docker_container_network_{rx,tx}_packets_total` | Network packets received/transmitted |
 | `docker_container_network_{rx,tx}_errors_total` | Network errors on receive/transmit |
 | `docker_container_network_{rx,tx}_dropped_total` | Network packets dropped on receive/transmit |
-| `docker_container_info` | Always `1`; adds `image` and `image_id` labels |
+| `docker_container_info` | Always `1`; adds `image`, `image_id`, `compose_project`, `compose_service` and `restart_policy` labels |
 | `docker_container_state` | `1` for the current `state` (created, running, paused, restarting, removing, exited, dead) |
 | `docker_container_health_status` | `1` for the current `status` (none, starting, healthy, unhealthy) |
 | `docker_container_health_failing_streak` | Consecutive failed healthchecks |
@@ -129,12 +130,27 @@ To reach the daemon somewhere other than `/var/run/docker.sock`, set `DOCKER_HOS
 | `docker_container_oom_killed` | `1` if the container was last stopped by the OOM killer |
 | `docker_container_last_exit_code` | Exit code of the container's last run |
 | `docker_container_started_at_timestamp_seconds` | Unix time the container last started |
+| `docker_container_cpu_{user,system}_seconds_total` | CPU time in user and kernel mode |
+| `docker_container_cpu_limit_cores` | CPU limit in CPUs (`0` if unlimited) |
+| `docker_container_memory_reservation_bytes` | Memory reservation (`0` if none) |
+| `docker_container_memory_shmem_bytes` | Shared memory |
+| `docker_container_memory_kernel_bytes` | Kernel stack and slab memory (cgroup v2 only) |
+| `docker_container_memory_dirty_bytes` | Page cache waiting to be written to disk |
+| `docker_container_memory_major_page_faults_total` | Page faults that had to read from disk |
+| `docker_container_finished_at_timestamp_seconds` | Unix time the container last stopped (`0` if never) |
+| `docker_container_health_check_duration_seconds` | Duration of the last healthcheck run |
+| `docker_host_cpus`, `docker_host_memory_bytes`, `docker_host_images` | Docker host totals |
+| `docker_host_containers` | Containers by `state` (running, paused, stopped), as counted by the daemon |
+| `docker_host_info` | Always `1`; adds the daemon `version` |
+| `docker_stats_exporter_build_info` | Always `1`; adds the exporter `version` |
+| `docker_stats_exporter_failed_containers` | Containers left out because of an error |
+| `docker_stats_exporter_skipped_containers` | Containers that disappeared or stopped during the scrape |
 | `docker_stats_exporter_up` | Exporter status (`1`=up, `0`=down) |
 | `docker_stats_exporter_last_scrape_timestamp_seconds` | Timestamp of the latest successful scrape |
 | `docker_stats_exporter_scrape_duration_seconds` | Duration of the latest successful scrape |
 | `docker_stats_exporter_last_error_timestamp_seconds` | Timestamp of the latest failure, present while `docker_stats_exporter_up` is `0` |
 
-Container metrics include `instance`, `container_id`, and `container_name` labels. The state and health metrics add `state` or `status`; `docker_container_info` adds `image` and `image_id`. Each container costs a stats and a `GET /containers/{id}/json` request per collection. Restarting containers have no statistics, so only their info, state, health, restart, exit and start time metrics are reported. Exporter metrics include the `instance` label.
+Container metrics include `instance`, `container_id`, and `container_name` labels. The state and health metrics add `state` or `status`; `docker_container_info`, `docker_host_info` and `docker_host_containers` add the labels listed above. Each container costs a stats and a `GET /containers/{id}/json` request per collection. Restarting containers have no statistics, so only their info, state, health, restart, exit, start and finish time, limit and healthcheck duration metrics are reported. The same applies to stopped containers with `--include-stopped true`. Each collection also makes one `GET /info` request; if a socket proxy denies it, the `docker_host_*` metrics are left out. Exporter metrics include the `instance` label.
 
 ## Prometheus configuration
 
@@ -155,7 +171,7 @@ For a remote host, replace `localhost` with the Docker host's reachable address.
 
 ## Grafana dashboard
 
-Import [grafana-dashboard.json](grafana-dashboard.json) into Grafana and select your Prometheus datasource. The dashboard includes multi-host and container filters, overview statistics, CPU and memory charts, network and disk I/O, and top-container tables. Further panels cover health, restarts and OOM kills, CPU throttling, network errors and drops, uptime, memory breakdown and PID limits.
+Import [grafana-dashboard.json](grafana-dashboard.json) into Grafana and select your Prometheus datasource. The dashboard includes multi-host and container filters, overview statistics, CPU and memory charts, network and disk I/O, and top-container tables. Further panels cover health, restarts and OOM kills, CPU throttling, network errors and drops, uptime, memory breakdown, PID and CPU limits, user and system CPU time, major page faults, healthcheck duration, Compose projects, stopped containers and host totals.
 
 ## Troubleshooting
 

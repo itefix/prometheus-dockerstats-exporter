@@ -75,6 +75,10 @@ var statsFamilies = []family{
 		func(m ContainerMetrics) string { return formatUint(m.CPUThrottledPeriods) }),
 	one("docker_container_cpu_throttled_seconds_total", "counter", "Total time the container was throttled in seconds",
 		func(m ContainerMetrics) string { return formatFloat(m.CPUThrottledSeconds) }),
+	one("docker_container_cpu_user_seconds_total", "counter", "CPU time spent in user mode in seconds",
+		func(m ContainerMetrics) string { return formatFloat(m.CPUUserSeconds) }),
+	one("docker_container_cpu_system_seconds_total", "counter", "CPU time spent in kernel mode in seconds",
+		func(m ContainerMetrics) string { return formatFloat(m.CPUSystemSeconds) }),
 	one("docker_container_memory_usage_bytes", "gauge", "Memory usage in bytes, excluding inactive page cache (working set)",
 		func(m ContainerMetrics) string { return formatUint(m.MemoryUsage) }),
 	one("docker_container_memory_limit_bytes", "gauge", "Memory limit in bytes",
@@ -91,6 +95,14 @@ var statsFamilies = []family{
 		func(m ContainerMetrics) string { return formatUint(m.MemoryMaxUsage) }),
 	one("docker_container_memory_failcnt_total", "counter", "Number of times the memory limit was hit (cgroup v1 only, 0 on cgroup v2)",
 		func(m ContainerMetrics) string { return formatUint(m.MemoryFailcnt) }),
+	one("docker_container_memory_shmem_bytes", "gauge", "Shared memory in bytes",
+		func(m ContainerMetrics) string { return formatUint(m.MemoryShmem) }),
+	one("docker_container_memory_kernel_bytes", "gauge", "Kernel stack and slab memory in bytes (cgroup v2 only, 0 on cgroup v1)",
+		func(m ContainerMetrics) string { return formatUint(m.MemoryKernel) }),
+	one("docker_container_memory_dirty_bytes", "gauge", "Page cache waiting to be written to disk in bytes",
+		func(m ContainerMetrics) string { return formatUint(m.MemoryDirty) }),
+	one("docker_container_memory_major_page_faults_total", "counter", "Page faults that had to read from disk",
+		func(m ContainerMetrics) string { return formatUint(m.MemoryMajorFaults) }),
 	one("docker_container_network_rx_bytes_total", "counter", "Total network bytes received",
 		func(m ContainerMetrics) string { return formatUint(m.NetworkRx) }),
 	one("docker_container_network_tx_bytes_total", "counter", "Total network bytes transmitted",
@@ -120,8 +132,9 @@ var statsFamilies = []family{
 // stateFamilies are reported for every container.
 var stateFamilies = []family{
 	{"docker_container_info", "gauge", "Container metadata, always 1", func(m ContainerMetrics) []sample {
-		return []sample{{fmt.Sprintf(`,image="%s",image_id="%s"`,
-			labelEscaper.Replace(m.Image), labelEscaper.Replace(m.ImageID)), "1"}}
+		return []sample{{fmt.Sprintf(`,image="%s",image_id="%s",compose_project="%s",compose_service="%s",restart_policy="%s"`,
+			labelEscaper.Replace(m.Image), labelEscaper.Replace(m.ImageID), labelEscaper.Replace(m.ComposeProject),
+			labelEscaper.Replace(m.ComposeService), labelEscaper.Replace(m.RestartPolicy)), "1"}}
 	}},
 	oneHot("docker_container_state", "Container state, 1 for the current state", "state",
 		[]string{"created", "running", "paused", "restarting", "removing", "exited", "dead"},
@@ -139,6 +152,18 @@ var stateFamilies = []family{
 		func(m ContainerMetrics) string { return formatInt(m.ExitCode) }),
 	one("docker_container_started_at_timestamp_seconds", "gauge", "Unix time at which the container last started",
 		func(m ContainerMetrics) string { return formatFloat(m.StartedAt) }),
+	one("docker_container_finished_at_timestamp_seconds", "gauge", "Unix time at which the container last stopped (0 if never)",
+		func(m ContainerMetrics) string { return formatFloat(m.FinishedAt) }),
+	one("docker_container_cpu_limit_cores", "gauge", "CPU limit in CPUs (0 if unlimited)",
+		func(m ContainerMetrics) string { return formatFloat(m.CPULimit) }),
+	one("docker_container_memory_reservation_bytes", "gauge", "Memory reservation in bytes (0 if none)",
+		func(m ContainerMetrics) string { return formatUint(m.MemoryReservation) }),
+	{"docker_container_health_check_duration_seconds", "gauge", "Duration of the last healthcheck run", func(m ContainerMetrics) []sample {
+		if !m.HealthChecked {
+			return nil
+		}
+		return []sample{{"", formatFloat(m.HealthDuration)}}
+	}},
 }
 
 // writeGauge writes one exporter level metric.
@@ -147,12 +172,35 @@ func writeGauge(b *bytes.Buffer, name, help, instance, value string) {
 		name, help, name, name, labelEscaper.Replace(instance), value)
 }
 
+func writeBuildInfo(b *bytes.Buffer, instance string) {
+	fmt.Fprintf(b, "# HELP docker_stats_exporter_build_info Exporter version, always 1\n# TYPE docker_stats_exporter_build_info gauge\ndocker_stats_exporter_build_info{instance=\"%s\",version=\"%s\"} 1\n",
+		labelEscaper.Replace(instance), labelEscaper.Replace(version))
+}
+
+// writeHost writes the metrics describing the daemon and its host.
+func writeHost(b *bytes.Buffer, instance string, h HostInfo) {
+	writeGauge(b, "docker_host_cpus", "Number of CPUs of the Docker host", instance, formatInt(h.NCPU))
+	writeGauge(b, "docker_host_memory_bytes", "Total memory of the Docker host in bytes", instance, formatUint(h.MemTotal))
+	writeGauge(b, "docker_host_images", "Number of images", instance, formatInt(h.Images))
+
+	escaped := labelEscaper.Replace(instance)
+	fmt.Fprintf(b, "# HELP docker_host_containers Number of containers by state, as counted by the daemon\n# TYPE docker_host_containers gauge\n")
+	for _, s := range []struct {
+		state string
+		count int
+	}{{"running", h.ContainersRunning}, {"paused", h.ContainersPaused}, {"stopped", h.ContainersStopped}} {
+		fmt.Fprintf(b, "docker_host_containers{instance=\"%s\",state=\"%s\"} %d\n", escaped, s.state, s.count)
+	}
+	fmt.Fprintf(b, "# HELP docker_host_info Docker daemon metadata, always 1\n# TYPE docker_host_info gauge\ndocker_host_info{instance=\"%s\",version=\"%s\"} 1\n",
+		escaped, labelEscaper.Replace(h.ServerVersion))
+}
+
 // renderMetrics formats a successful collection in the Prometheus text format.
-func renderMetrics(instance string, containers []ContainerMetrics, now time.Time, duration time.Duration) []byte {
+func renderMetrics(instance string, snap snapshot, now time.Time, duration time.Duration) []byte {
 	var b bytes.Buffer
 	for i, f := range slices.Concat(statsFamilies, stateFamilies) {
 		fmt.Fprintf(&b, "# HELP %s %s\n# TYPE %s %s\n", f.name, f.help, f.name, f.kind)
-		for _, c := range containers {
+		for _, c := range snap.containers {
 			if c.NoStats && i < len(statsFamilies) {
 				continue
 			}
@@ -167,6 +215,14 @@ func renderMetrics(instance string, containers []ContainerMetrics, now time.Time
 		instance, strconv.FormatInt(now.Unix(), 10))
 	writeGauge(&b, "docker_stats_exporter_scrape_duration_seconds", "Time spent scraping metrics",
 		instance, strconv.FormatFloat(duration.Seconds(), 'f', 3, 64))
+	writeGauge(&b, "docker_stats_exporter_failed_containers", "Containers left out of the last scrape because of an error",
+		instance, formatInt(snap.failed))
+	writeGauge(&b, "docker_stats_exporter_skipped_containers", "Containers that disappeared or stopped during the last scrape",
+		instance, formatInt(snap.skipped))
+	writeBuildInfo(&b, instance)
+	if snap.host != nil {
+		writeHost(&b, instance, *snap.host)
+	}
 	return b.Bytes()
 }
 
@@ -176,5 +232,6 @@ func renderFailure(instance string, now time.Time) []byte {
 	writeGauge(&b, "docker_stats_exporter_up", "Exporter status (1=up, 0=down)", instance, "0")
 	writeGauge(&b, "docker_stats_exporter_last_error_timestamp_seconds", "Timestamp of last error",
 		instance, strconv.FormatInt(now.Unix(), 10))
+	writeBuildInfo(&b, instance)
 	return b.Bytes()
 }
