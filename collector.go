@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"sync"
 	"time"
 )
@@ -14,6 +15,7 @@ const maxParallelStats = 32
 // ContainerMetrics holds the exported values of one container.
 type ContainerMetrics struct {
 	ID, Name      string
+	NoStats       bool // not running, so only the state is known
 	CPUPercent    float64
 	MemoryUsage   uint64
 	MemoryLimit   uint64
@@ -155,11 +157,40 @@ func containerMetrics(c Container, s Stats, info ContainerInfo) ContainerMetrics
 	return m
 }
 
-// collect gathers the metrics of all running containers, in list order.
+// previousSample is what the next collection needs to compute CPU usage.
+type previousSample struct {
+	cpu       CPUStats
+	startedAt string // identifies the run the counters belong to
+}
+
+// sampleContainer reads the statistics and state of one container. With a
+// sample from the previous collection, CPU usage is measured from that sample
+// on, which avoids waiting for the daemon to take two readings. A container
+// seen for the first time, or restarted since, needs the slow call.
+func sampleContainer(ctx context.Context, docker *DockerClient, id string, prev previousSample, known bool) (Stats, ContainerInfo, error) {
+	var info ContainerInfo
+	s, err := docker.Stats(ctx, id, known)
+	if err != nil {
+		return s, info, err
+	}
+	if info, err = docker.Inspect(ctx, id); err != nil || s.Read.IsZero() || !known {
+		return s, info, err
+	}
+	if info.State.StartedAt == prev.startedAt {
+		s.PreCPUStats = prev.cpu
+		return s, info, nil
+	}
+	s, err = docker.Stats(ctx, id, false)
+	return s, info, err
+}
+
+// collect gathers the metrics of all running containers, in list order, and
+// updates previous for the next collection. Restarting containers have no
+// statistics and are reported with their state only.
 // Containers that stop during the collection are left out. Other per container
 // failures are logged and skipped; an error is returned if the list cannot be
 // read or if no stats request succeeds because of such failures.
-func collect(ctx context.Context, docker *DockerClient, log *Logger) ([]ContainerMetrics, error) {
+func collect(ctx context.Context, docker *DockerClient, previous map[string]previousSample, log *Logger) ([]ContainerMetrics, error) {
 	containers, err := docker.Containers(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("list containers: %w", err)
@@ -173,13 +204,12 @@ func collect(ctx context.Context, docker *DockerClient, log *Logger) ([]Containe
 	for i, c := range containers {
 		wg.Add(1)
 		slots <- struct{}{}
+		// The map is only read while the goroutines run.
+		prev, known := previous[c.ID]
 		go func() {
 			defer wg.Done()
 			defer func() { <-slots }()
-			stats[i], errs[i] = docker.Stats(ctx, c.ID)
-			if errs[i] == nil && !stats[i].Read.IsZero() {
-				infos[i], errs[i] = docker.Inspect(ctx, c.ID)
-			}
+			stats[i], infos[i], errs[i] = sampleContainer(ctx, docker, c.ID, prev, known)
 		}()
 	}
 	wg.Wait()
@@ -191,6 +221,8 @@ func collect(ctx context.Context, docker *DockerClient, log *Logger) ([]Containe
 
 	result := make([]ContainerMetrics, 0, len(containers))
 	var failure error
+	// A failed container keeps its sample; those no longer listed are dropped.
+	next := make(map[string]previousSample, len(containers))
 	for i, c := range containers {
 		switch {
 		case errors.Is(errs[i], errNotFound):
@@ -198,6 +230,14 @@ func collect(ctx context.Context, docker *DockerClient, log *Logger) ([]Containe
 		case errs[i] != nil:
 			log.Warnf("Failed to get stats for container %s (%s): %v", c.Name(), c.ShortID(), errs[i])
 			failure = errs[i]
+			if prev, ok := previous[c.ID]; ok {
+				next[c.ID] = prev
+			}
+		case stats[i].Read.IsZero() && (c.State == "restarting" || infos[i].State.Status == "restarting"):
+			m := containerMetrics(c, Stats{}, infos[i])
+			m.NoStats = true
+			log.Debugf("Processed container without stats: %+v", m)
+			result = append(result, m)
 		case stats[i].Read.IsZero():
 			// The daemon returns an empty sample for stopped containers.
 			log.Debugf("Container %s (%s) is not running, skipping", c.Name(), c.ShortID())
@@ -205,8 +245,11 @@ func collect(ctx context.Context, docker *DockerClient, log *Logger) ([]Containe
 			m := containerMetrics(c, stats[i], infos[i])
 			log.Debugf("Processed container: %+v", m)
 			result = append(result, m)
+			next[c.ID] = previousSample{stats[i].CPUStats, infos[i].State.StartedAt}
 		}
 	}
+	clear(previous)
+	maps.Copy(previous, next)
 	if len(result) == 0 && failure != nil {
 		return nil, fmt.Errorf("get container stats: %w", failure)
 	}

@@ -30,6 +30,7 @@ type Container struct {
 	Names   []string `json:"Names"`
 	Image   string   `json:"Image"`
 	ImageID string   `json:"ImageID"`
+	State   string   `json:"State"`
 }
 
 // ContainerInfo is the subset of the container inspect response used by the
@@ -198,12 +199,16 @@ func (c *DockerClient) Containers(ctx context.Context) ([]Container, error) {
 	return list, err
 }
 
-// Stats returns one statistics sample. Without streaming the daemon waits for
-// two CPU readings, so PreCPUStats is populated and the call takes a second or
-// more.
-func (c *DockerClient) Stats(ctx context.Context, id string) (Stats, error) {
+// Stats returns one statistics sample. With oneShot the daemon answers at once
+// and leaves PreCPUStats empty. Otherwise it waits for two CPU readings, so
+// PreCPUStats is populated and the call takes a second or more.
+func (c *DockerClient) Stats(ctx context.Context, id string, oneShot bool) (Stats, error) {
+	path := "/containers/" + url.PathEscape(id) + "/stats?stream=false"
+	if oneShot {
+		path += "&one-shot=true"
+	}
 	var s Stats
-	err := c.getJSON(ctx, "/containers/"+url.PathEscape(id)+"/stats?stream=false", &s)
+	err := c.getJSON(ctx, path, &s)
 	return s, err
 }
 

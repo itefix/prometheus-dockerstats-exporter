@@ -2,9 +2,11 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -62,10 +64,11 @@ func TestCollect(t *testing.T) {
 		"/containers/0123456789abcdef/stats": sampleStats,
 		"/containers/0123456789abcdef/json":  sampleInspect,
 		"/containers/stopped/stats":          `{"read": "0001-01-01T00:00:00Z"}`,
+		"/containers/stopped/json":           `{"State": {"Status": "exited"}}`,
 		"/containers/broken/stats":           "fail",
 	})
 
-	got, err := collect(context.Background(), docker, NewLogger(io.Discard, LevelError))
+	got, err := collect(context.Background(), docker, map[string]previousSample{}, NewLogger(io.Discard, LevelError))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,6 +87,73 @@ func TestCollect(t *testing.T) {
 	}
 }
 
+func TestCollectRestarting(t *testing.T) {
+	docker := fakeDocker(t, map[string]string{
+		"/containers/json":    `[{"Id": "a", "Names": ["/a"], "State": "restarting"}]`,
+		"/containers/a/stats": `{"read": "0001-01-01T00:00:00Z"}`,
+		"/containers/a/json":  `{"RestartCount": 236, "State": {"Status": "restarting", "ExitCode": 1}}`,
+	})
+	got, err := collect(context.Background(), docker, map[string]previousSample{}, NewLogger(io.Discard, LevelError))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || !got[0].NoStats || got[0].State != "restarting" || got[0].RestartCount != 236 {
+		t.Fatalf("got %+v", got)
+	}
+	out := string(renderMetrics("h", got, time.Unix(1700000000, 0), 0))
+	if !strings.Contains(out, `docker_container_restart_count{instance="h",container_id="a",container_name="a"} 236`) {
+		t.Errorf("missing restart count in:\n%s", out)
+	}
+	if strings.Contains(out, "docker_container_cpu_usage_percent{") {
+		t.Errorf("unexpected resource metrics in:\n%s", out)
+	}
+}
+
+func TestCollectUsesPreviousSample(t *testing.T) {
+	var queries []string
+	startedAt := "2026-01-01T00:00:00Z"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/containers/json":
+			_, _ = io.WriteString(w, `[{"Id": "a", "Names": ["/a"]}]`)
+		case "/containers/a/json":
+			fmt.Fprintf(w, `{"State": {"Status": "running", "StartedAt": %q}}`, startedAt)
+		default:
+			queries = append(queries, r.URL.RawQuery)
+			_, _ = io.WriteString(w, sampleStats)
+		}
+	}))
+	t.Cleanup(server.Close)
+	docker, err := NewDockerClient("tcp://" + strings.TrimPrefix(server.URL, "http://"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	previous := map[string]previousSample{}
+	run := func() ContainerMetrics {
+		got, err := collect(context.Background(), docker, previous, NewLogger(io.Discard, LevelError))
+		if err != nil || len(got) != 1 {
+			t.Fatalf("got %+v, %v", got, err)
+		}
+		return got[0]
+	}
+
+	run()
+	prev := previous["a"]
+	prev.cpu.CPUUsage.TotalUsage, prev.cpu.SystemUsage = 200, 1000
+	previous["a"] = prev
+	// (300-200) / (2000-1000) * 4 CPUs
+	if got := run().CPUPercent; got != 40 {
+		t.Errorf("got %v, want 40", got)
+	}
+	startedAt = "2026-01-02T00:00:00Z"
+	run()
+
+	want := []string{"stream=false", "stream=false&one-shot=true", "stream=false&one-shot=true", "stream=false"}
+	if !slices.Equal(queries, want) {
+		t.Errorf("got queries %v, want %v", queries, want)
+	}
+}
+
 func TestCollectFailures(t *testing.T) {
 	cases := map[string]map[string]string{
 		"list fails": {"/containers/json": "fail"},
@@ -93,7 +163,7 @@ func TestCollectFailures(t *testing.T) {
 		},
 	}
 	for name, responses := range cases {
-		if _, err := collect(context.Background(), fakeDocker(t, responses), NewLogger(io.Discard, LevelError)); err == nil {
+		if _, err := collect(context.Background(), fakeDocker(t, responses), map[string]previousSample{}, NewLogger(io.Discard, LevelError)); err == nil {
 			t.Errorf("%s: expected an error", name)
 		}
 	}

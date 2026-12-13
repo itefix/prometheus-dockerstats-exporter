@@ -4,6 +4,17 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- Collection is much faster: after a container's first sample, its statistics are read without waiting, and CPU usage is averaged over the time since the previous collection.
+- The Grafana dashboard counts and lists containers by `docker_container_info`, so restarting containers are included.
+
+### Fixed
+
+- Restarting containers were left out. Their state metrics (restart count, exit code and so on) are now reported.
+
 ## [2.1.0] - 2026-12-05
 
 ### Added

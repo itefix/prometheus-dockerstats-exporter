@@ -99,7 +99,7 @@ To reach the daemon somewhere other than `/var/run/docker.sock`, set `DOCKER_HOS
 
 | Metric | Description |
 |--------|-------------|
-| `docker_container_cpu_usage_percent` | Container CPU usage percentage |
+| `docker_container_cpu_usage_percent` | CPU usage percentage, averaged since the previous collection |
 | `docker_container_memory_usage_bytes` | Container memory usage in bytes |
 | `docker_container_memory_limit_bytes` | Container memory limit in bytes |
 | `docker_container_memory_usage_percent` | Container memory usage percentage |
@@ -134,7 +134,7 @@ To reach the daemon somewhere other than `/var/run/docker.sock`, set `DOCKER_HOS
 | `docker_stats_exporter_scrape_duration_seconds` | Duration of the latest successful scrape |
 | `docker_stats_exporter_last_error_timestamp_seconds` | Timestamp of the latest failure, present while `docker_stats_exporter_up` is `0` |
 
-Container metrics include `instance`, `container_id`, and `container_name` labels. The state and health metrics add `state` or `status`; `docker_container_info` adds `image` and `image_id`. Each container now costs one extra `GET /containers/{id}/json` request per scrape. Exporter metrics include the `instance` label.
+Container metrics include `instance`, `container_id`, and `container_name` labels. The state and health metrics add `state` or `status`; `docker_container_info` adds `image` and `image_id`. Each container costs a stats and a `GET /containers/{id}/json` request per collection. Restarting containers have no statistics, so only their info, state, health, restart, exit and start time metrics are reported. Exporter metrics include the `instance` label.
 
 ## Prometheus configuration
 

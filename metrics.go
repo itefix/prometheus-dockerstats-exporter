@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -62,7 +63,8 @@ func oneHot(name, help, label string, states []string, current func(ContainerMet
 	}}
 }
 
-var containerFamilies = []family{
+// statsFamilies are left out for containers without statistics.
+var statsFamilies = []family{
 	one("docker_container_cpu_usage_percent", "gauge", "CPU usage percentage of the container",
 		func(m ContainerMetrics) string { return formatPercent(m.CPUPercent) }),
 	one("docker_container_cpu_usage_seconds_total", "counter", "Total CPU time consumed by the container in seconds",
@@ -113,6 +115,10 @@ var containerFamilies = []family{
 		func(m ContainerMetrics) string { return formatUint(m.PIDs) }),
 	one("docker_container_pids_limit", "gauge", "PID limit of the container (0 if unlimited)",
 		func(m ContainerMetrics) string { return formatUint(m.PIDsLimit) }),
+}
+
+// stateFamilies are reported for every container.
+var stateFamilies = []family{
 	{"docker_container_info", "gauge", "Container metadata, always 1", func(m ContainerMetrics) []sample {
 		return []sample{{fmt.Sprintf(`,image="%s",image_id="%s"`,
 			labelEscaper.Replace(m.Image), labelEscaper.Replace(m.ImageID)), "1"}}
@@ -144,9 +150,12 @@ func writeGauge(b *bytes.Buffer, name, help, instance, value string) {
 // renderMetrics formats a successful collection in the Prometheus text format.
 func renderMetrics(instance string, containers []ContainerMetrics, now time.Time, duration time.Duration) []byte {
 	var b bytes.Buffer
-	for _, f := range containerFamilies {
+	for i, f := range slices.Concat(statsFamilies, stateFamilies) {
 		fmt.Fprintf(&b, "# HELP %s %s\n# TYPE %s %s\n", f.name, f.help, f.name, f.kind)
 		for _, c := range containers {
+			if c.NoStats && i < len(statsFamilies) {
+				continue
+			}
 			for _, sm := range f.samples(c) {
 				fmt.Fprintf(&b, "%s{instance=\"%s\",container_id=\"%s\",container_name=\"%s\"%s} %s\n",
 					f.name, labelEscaper.Replace(instance), labelEscaper.Replace(c.ID), labelEscaper.Replace(c.Name), sm.labels, sm.value)

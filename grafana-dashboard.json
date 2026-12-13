@@ -79,7 +79,7 @@
             "uid": ""
           },
           "editorMode": "code",
-          "expr": "count(docker_container_cpu_usage_percent{instance=~\"$instance\"})",
+          "expr": "count(docker_container_info{instance=~\"$instance\"})",
           "instant": false,
           "legendFormat": "Total Containers",
           "range": true,
@@ -142,7 +142,7 @@
             "uid": ""
           },
           "editorMode": "code",
-          "expr": "count(count by (instance) (docker_container_cpu_usage_percent{instance=~\"$instance\"}))",
+          "expr": "count(count by (instance) (docker_container_info{instance=~\"$instance\"}))",
           "instant": false,
           "legendFormat": "Active Hosts",
           "range": true,
@@ -2114,14 +2114,14 @@
           "type": "prometheus",
           "uid": ""
         },
-        "definition": "label_values(docker_container_cpu_usage_percent, instance)",
+        "definition": "label_values(docker_container_info, instance)",
         "hide": 0,
         "includeAll": true,
         "multi": true,
         "name": "instance",
         "options": [],
         "query": {
-          "query": "label_values(docker_container_cpu_usage_percent, instance)",
+          "query": "label_values(docker_container_info, instance)",
           "refId": "StandardVariableQuery"
         },
         "refresh": 2,
@@ -2140,14 +2140,14 @@
           "type": "prometheus",
           "uid": ""
         },
-        "definition": "label_values(docker_container_cpu_usage_percent{instance=~\"$instance\"}, container_name)",
+        "definition": "label_values(docker_container_info{instance=~\"$instance\"}, container_name)",
         "hide": 0,
         "includeAll": true,
         "multi": true,
         "name": "container",
         "options": [],
         "query": {
-          "query": "label_values(docker_container_cpu_usage_percent{instance=~\"$instance\"}, container_name)",
+          "query": "label_values(docker_container_info{instance=~\"$instance\"}, container_name)",
           "refId": "StandardVariableQuery"
         },
         "refresh": 2,

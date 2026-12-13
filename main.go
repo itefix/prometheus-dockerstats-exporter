@@ -156,10 +156,11 @@ func collectLoop(ctx context.Context, cfg Config, docker *DockerClient, store *m
 
 	log.Infof("Starting metrics collection loop (interval: %s)", cfg.Interval)
 	timeout := max(cfg.Interval, minCollectTimeout)
+	previous := map[string]previousSample{}
 	for ctx.Err() == nil {
 		start := time.Now()
 		collectCtx, cancel := context.WithTimeout(ctx, timeout)
-		containers, err := collect(collectCtx, docker, log)
+		containers, err := collect(collectCtx, docker, previous, log)
 		cancel()
 		if ctx.Err() != nil {
 			return
