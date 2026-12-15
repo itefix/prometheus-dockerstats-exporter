@@ -1,5 +1,3 @@
-![](grafana-dashboard-dockerstats.png)
-
 # Prometheus Docker Stats Exporter
 
 A lightweight Prometheus exporter for Docker container statistics, written in Go. The supported way to run the exporter is as a Docker container; it connects to the host Docker daemon through its Docker socket and exposes metrics over HTTP.
@@ -170,6 +168,8 @@ scrape_configs:
 For a remote host, replace `localhost` with the Docker host's reachable address. The `instance` label can distinguish exporters when monitoring multiple hosts. A complete example is available in [prometheus-config-example.yml](prometheus-config-example.yml).
 
 ## Grafana dashboard
+
+![Grafana dashboard](docker-dashboard.png)
 
 Import [grafana-dashboard.json](grafana-dashboard.json) into Grafana and select your Prometheus datasource. The dashboard includes multi-host and container filters, overview statistics, CPU and memory charts, network and disk I/O, and top-container tables. Further panels cover health, restarts and OOM kills, CPU throttling, network errors and drops, uptime, memory breakdown, PID and CPU limits, user and system CPU time, major page faults, healthcheck duration, Compose projects, stopped containers and host totals.
 

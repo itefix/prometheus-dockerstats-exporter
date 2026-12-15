@@ -1,7 +1,7 @@
 .git
 .gitignore
 README.md
-grafana-dashboard-dockerstats.png
+docker-dashboard.png
 grafana-dashboard.json
 LICENSE
 prometheus-config-example.yml
