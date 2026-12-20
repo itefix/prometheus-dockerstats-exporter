@@ -96,59 +96,107 @@ To reach the daemon somewhere other than `/var/run/docker.sock`, set `DOCKER_HOS
 
 ## Metrics
 
+Metrics are grouped by category, matching the rows of the [Grafana dashboard](#grafana-dashboard). Container metrics carry `instance`, `container_id` and `container_name` labels; extra labels are listed per metric.
+
+### Container state and health
+
+Reported for every container, including restarting ones and, with `--include-stopped true`, stopped ones.
+
 | Metric | Description |
 |--------|-------------|
-| `docker_container_cpu_usage_percent` | CPU usage percentage, averaged since the previous collection |
-| `docker_container_memory_usage_bytes` | Container memory usage in bytes |
-| `docker_container_memory_limit_bytes` | Container memory limit in bytes |
-| `docker_container_memory_usage_percent` | Container memory usage percentage |
-| `docker_container_network_rx_bytes_total` | Total network bytes received |
-| `docker_container_network_tx_bytes_total` | Total network bytes transmitted |
-| `docker_container_block_io_read_bytes_total` | Total block I/O bytes read |
-| `docker_container_block_io_write_bytes_total` | Total block I/O bytes written |
-| `docker_container_pids` | Number of PIDs in the container |
-| `docker_container_pids_limit` | PID limit (`0` if unlimited) |
-| `docker_container_cpu_usage_seconds_total` | Total CPU time consumed (use with `rate()`) |
-| `docker_container_cpu_periods_total` | Enforced CPU scheduler periods |
-| `docker_container_cpu_throttled_periods_total` | Periods in which the container was throttled |
-| `docker_container_cpu_throttled_seconds_total` | Total time the container was throttled |
-| `docker_container_memory_cache_bytes` | Page cache memory |
-| `docker_container_memory_rss_bytes` | Anonymous (RSS) memory |
-| `docker_container_memory_swap_bytes` | Swap usage (`0` if not reported) |
-| `docker_container_memory_max_usage_bytes` | Peak memory usage (cgroup v1 only) |
-| `docker_container_memory_failcnt_total` | Times the memory limit was hit (cgroup v1 only) |
-| `docker_container_network_{rx,tx}_packets_total` | Network packets received/transmitted |
-| `docker_container_network_{rx,tx}_errors_total` | Network errors on receive/transmit |
-| `docker_container_network_{rx,tx}_dropped_total` | Network packets dropped on receive/transmit |
 | `docker_container_info` | Always `1`; adds `image`, `image_id`, `compose_project`, `compose_service` and `restart_policy` labels |
 | `docker_container_state` | `1` for the current `state` (created, running, paused, restarting, removing, exited, dead) |
 | `docker_container_health_status` | `1` for the current `status` (none, starting, healthy, unhealthy) |
 | `docker_container_health_failing_streak` | Consecutive failed healthchecks |
+| `docker_container_health_check_duration_seconds` | Duration of the last healthcheck run (only for containers with a healthcheck) |
 | `docker_container_restart_count` | Times the daemon restarted the container |
 | `docker_container_oom_killed` | `1` if the container was last stopped by the OOM killer |
 | `docker_container_last_exit_code` | Exit code of the container's last run |
 | `docker_container_started_at_timestamp_seconds` | Unix time the container last started |
-| `docker_container_cpu_{user,system}_seconds_total` | CPU time in user and kernel mode |
-| `docker_container_cpu_limit_cores` | CPU limit in CPUs (`0` if unlimited) |
-| `docker_container_memory_reservation_bytes` | Memory reservation (`0` if none) |
+| `docker_container_finished_at_timestamp_seconds` | Unix time the container last stopped (`0` if never) |
+
+### CPU
+
+| Metric | Description |
+|--------|-------------|
+| `docker_container_cpu_usage_percent` | CPU usage percentage, averaged since the previous collection |
+| `docker_container_cpu_usage_seconds_total` | Total CPU time consumed (use with `rate()`) |
+| `docker_container_cpu_user_seconds_total` | CPU time in user mode |
+| `docker_container_cpu_system_seconds_total` | CPU time in kernel mode |
+| `docker_container_cpu_periods_total` | Enforced CPU scheduler periods |
+| `docker_container_cpu_throttled_periods_total` | Periods in which the container was throttled |
+| `docker_container_cpu_throttled_seconds_total` | Total time the container was throttled |
+| `docker_container_cpu_limit_cores` | CPU limit in CPUs (`0` if unlimited; reported for every container) |
+
+### Memory
+
+| Metric | Description |
+|--------|-------------|
+| `docker_container_memory_usage_bytes` | Memory usage in bytes, excluding inactive page cache (working set) |
+| `docker_container_memory_limit_bytes` | Memory limit in bytes |
+| `docker_container_memory_usage_percent` | Memory usage percentage |
+| `docker_container_memory_reservation_bytes` | Memory reservation (`0` if none; reported for every container) |
+| `docker_container_memory_cache_bytes` | Page cache memory |
+| `docker_container_memory_rss_bytes` | Anonymous (RSS) memory |
+| `docker_container_memory_swap_bytes` | Swap usage (`0` if not reported) |
 | `docker_container_memory_shmem_bytes` | Shared memory |
 | `docker_container_memory_kernel_bytes` | Kernel stack and slab memory (cgroup v2 only) |
 | `docker_container_memory_dirty_bytes` | Page cache waiting to be written to disk |
 | `docker_container_memory_major_page_faults_total` | Page faults that had to read from disk |
-| `docker_container_finished_at_timestamp_seconds` | Unix time the container last stopped (`0` if never) |
-| `docker_container_health_check_duration_seconds` | Duration of the last healthcheck run |
-| `docker_host_cpus`, `docker_host_memory_bytes`, `docker_host_images` | Docker host totals |
+| `docker_container_memory_max_usage_bytes` | Peak memory usage (cgroup v1 only) |
+| `docker_container_memory_failcnt_total` | Times the memory limit was hit (cgroup v1 only) |
+
+### Network
+
+| Metric | Description |
+|--------|-------------|
+| `docker_container_network_rx_bytes_total` | Total network bytes received |
+| `docker_container_network_tx_bytes_total` | Total network bytes transmitted |
+| `docker_container_network_{rx,tx}_packets_total` | Network packets received/transmitted |
+| `docker_container_network_{rx,tx}_errors_total` | Network errors on receive/transmit |
+| `docker_container_network_{rx,tx}_dropped_total` | Network packets dropped on receive/transmit |
+
+### Disk I/O
+
+| Metric | Description |
+|--------|-------------|
+| `docker_container_block_io_read_bytes_total` | Total block I/O bytes read |
+| `docker_container_block_io_write_bytes_total` | Total block I/O bytes written |
+
+### Processes
+
+| Metric | Description |
+|--------|-------------|
+| `docker_container_pids` | Number of PIDs in the container |
+| `docker_container_pids_limit` | PID limit (`0` if unlimited) |
+
+### Docker host
+
+Labelled with `instance`. Each collection makes one `GET /info` request; if a socket proxy denies it, these metrics are left out.
+
+| Metric | Description |
+|--------|-------------|
+| `docker_host_cpus` | Number of CPUs of the Docker host |
+| `docker_host_memory_bytes` | Total memory of the Docker host |
+| `docker_host_images` | Number of images |
 | `docker_host_containers` | Containers by `state` (running, paused, stopped), as counted by the daemon |
 | `docker_host_info` | Always `1`; adds the daemon `version` |
-| `docker_stats_exporter_build_info` | Always `1`; adds the exporter `version` |
-| `docker_stats_exporter_failed_containers` | Containers left out because of an error |
-| `docker_stats_exporter_skipped_containers` | Containers that disappeared or stopped during the scrape |
+
+### Exporter
+
+Labelled with `instance`.
+
+| Metric | Description |
+|--------|-------------|
 | `docker_stats_exporter_up` | Exporter status (`1`=up, `0`=down) |
+| `docker_stats_exporter_build_info` | Always `1`; adds the exporter `version` |
 | `docker_stats_exporter_last_scrape_timestamp_seconds` | Timestamp of the latest successful scrape |
 | `docker_stats_exporter_scrape_duration_seconds` | Duration of the latest successful scrape |
-| `docker_stats_exporter_last_error_timestamp_seconds` | Timestamp of the latest failure, present while `docker_stats_exporter_up` is `0` |
+| `docker_stats_exporter_failed_containers` | Containers left out because of an error |
+| `docker_stats_exporter_skipped_containers` | Containers that disappeared or stopped during the scrape |
+| `docker_stats_exporter_last_error_timestamp_seconds` | Timestamp of the latest failure, present only while `docker_stats_exporter_up` is `0` (only `up` and `build_info` are served then) |
 
-Container metrics include `instance`, `container_id`, and `container_name` labels. The state and health metrics add `state` or `status`; `docker_container_info`, `docker_host_info` and `docker_host_containers` add the labels listed above. Each container costs a stats and a `GET /containers/{id}/json` request per collection. Restarting containers have no statistics, so only their info, state, health, restart, exit, start and finish time, limit and healthcheck duration metrics are reported. The same applies to stopped containers with `--include-stopped true`. Each collection also makes one `GET /info` request; if a socket proxy denies it, the `docker_host_*` metrics are left out. Exporter metrics include the `instance` label.
+Each container costs a stats and a `GET /containers/{id}/json` request per collection. Restarting containers (and stopped ones with `--include-stopped true`) have no statistics, so only the state and health metrics plus the CPU limit and memory reservation are reported for them. The exporter answers on every path, so any `metrics_path` works.
 
 ## Prometheus configuration
 
@@ -171,7 +219,14 @@ For a remote host, replace `localhost` with the Docker host's reachable address.
 
 ![Grafana dashboard](docker-dashboard.png)
 
-Import [grafana-dashboard.json](grafana-dashboard.json) into Grafana and select your Prometheus datasource. The dashboard includes multi-host and container filters, overview statistics, CPU and memory charts, network and disk I/O, and top-container tables. Further panels cover health, restarts and OOM kills, CPU throttling, network errors and drops, uptime, memory breakdown, PID and CPU limits, user and system CPU time, major page faults, healthcheck duration, Compose projects, stopped containers and host totals.
+Import [grafana-dashboard.json](grafana-dashboard.json) into Grafana and select your Prometheus datasource. The dashboard has multi-host and container filters and collapsible rows that follow the metric categories above:
+
+- **Overview:** container and host counts, average CPU and memory, and per-host capacity.
+- **Health & Restarts:** unhealthy, OOM-killed, restarting and paused containers, restart counts, uptime, healthcheck duration and stopped containers.
+- **CPU & Processes:** usage by container and Compose project, top containers, usage vs limit, user/system time, throttling, and PIDs vs limit.
+- **Memory:** usage by container and Compose project, top containers, memory breakdown and major page faults.
+- **Network:** RX/TX rates, errors and drops.
+- **Disk I/O:** read and write rates.
 
 ## Troubleshooting
 
